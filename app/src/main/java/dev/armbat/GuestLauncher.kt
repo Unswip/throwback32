@@ -1071,10 +1071,15 @@ class GuestLauncher(private val host: Activity) {
          * SecurityException on a call that was legal when it was built, so the
          * container answers as the platform did then.
          */
+        override fun unregisterReceiver(receiver: BroadcastReceiver?) {
+            if (!GuestMutedReceivers.forget(receiver)) super.unregisterReceiver(receiver)
+        }
+
         override fun registerReceiver(
             receiver: BroadcastReceiver?,
             filter: IntentFilter?,
         ): Intent? {
+            if (GuestMutedReceivers.mute(receiver, filter)) return null
             if (Build.VERSION.SDK_INT < 33) {
                 return super.registerReceiver(receiver, filter)
             }
@@ -1090,6 +1095,7 @@ class GuestLauncher(private val host: Activity) {
             filter: IntentFilter?,
             flags: Int,
         ): Intent? {
+            if (GuestMutedReceivers.mute(receiver, filter)) return null
             if (Build.VERSION.SDK_INT < 33) {
                 return super.registerReceiver(receiver, filter, flags)
             }
@@ -1108,6 +1114,7 @@ class GuestLauncher(private val host: Activity) {
             broadcastPermission: String?,
             scheduler: android.os.Handler?,
         ): Intent? {
+            if (GuestMutedReceivers.mute(receiver, filter)) return null
             if (Build.VERSION.SDK_INT < 33) {
                 return super.registerReceiver(receiver, filter, broadcastPermission, scheduler)
             }
@@ -1125,6 +1132,7 @@ class GuestLauncher(private val host: Activity) {
             scheduler: android.os.Handler?,
             flags: Int,
         ): Intent? {
+            if (GuestMutedReceivers.mute(receiver, filter)) return null
             if (Build.VERSION.SDK_INT < 33 ||
                 (flags and (RECEIVER_EXPORTED or RECEIVER_NOT_EXPORTED)) != 0
             ) {
