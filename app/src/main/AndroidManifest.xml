@@ -426,5 +426,18 @@
                 <action android:name="dev.throwback32.action.ROOT_CRASH" />
             </intent-filter>
         </receiver>
+        <!-- Throwback32: shares the log (ShareLogActivity). -->
+        <activity
+            android:name="dev.armbat.ShareLogActivity"
+            android:exported="true"
+            android:label="TB32 Log"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>
