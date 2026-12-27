@@ -125,6 +125,9 @@ internal object GuestNatives {
      */
     external fun windowSurfaces(): Int
 
+    /** The panel's Surface.ROTATION_*, for turning sensor events (GuestSensors). */
+    external fun setSensorRotation(rotation: Int)
+
     /**
      * The frames a second the guest is to see and show, on any panel
      * (runtime/include/armbat/frame_pacing.h). 60 until this is called.

@@ -12,6 +12,7 @@
 
 #include <android/log.h>
 
+#include "armbat/sensor_rotation.h"
 #include "armbat/log.h"
 
 #include <dlfcn.h>
@@ -380,6 +381,11 @@ Java_dev_armbat_GuestNatives_loadArchive(JNIEnv* env, jobject /*self*/, jstring 
 // One library of an archive that nobody started yet, unpacked for the start to
 // come (GuestApk::PrepareNativeLibrary). It touches no guest world, so it takes
 // no lock and may run beside a start.
+extern "C" JNIEXPORT void JNICALL
+Java_dev_armbat_GuestNatives_setSensorRotation(JNIEnv*, jobject /*self*/, jint rotation) {
+    armbat::g_sensor_rotation.store(rotation & 3, std::memory_order_relaxed);
+}
+
 extern "C" JNIEXPORT jint JNICALL
 Java_dev_armbat_GuestNatives_prepareLibrary(JNIEnv* env, jobject /*self*/, jstring apk_path,
                                             jobjectArray split_paths, jstring folder, jint index) {

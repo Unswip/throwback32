@@ -8,6 +8,7 @@
 #include <sys/epoll.h>
 
 #include "armbat/log.h"
+#include "armbat/sensor_rotation.h"
 #include <dlfcn.h>
 #include <dirent.h>
 #include <fcntl.h>
@@ -1552,6 +1553,8 @@ int DrainSensorQueue(int /*fd*/, int /*events*/, void* data) {
             if (queue->events.size() == kSensorQueueLimit) {
                 queue->events.pop_front();
             }
+            armbat::RotateSensorData(batch[index].type, batch[index].data,
+                                     armbat::g_sensor_rotation.load(std::memory_order_relaxed));
             queue->events.push_back(batch[index]);
         }
         // One byte stands for "the buffer has events"; the guest's read takes

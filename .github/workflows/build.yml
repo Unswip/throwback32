@@ -161,7 +161,7 @@ jobs:
           TB32_REPORT_KEY: ${{ secrets.TB32_REPORT_KEY }}
         run: |
           ./gradlew --no-daemon :app:assembleRelease \
-            -Ptb32.releaseApplicationId="${{ vars.TB32_RELEASE_APPLICATION_ID }}" \
+            -Ptb32.releaseApplicationId="${{ vars.TB32_RELEASE_APPLICATION_ID || 'dev.throwback32.gyro' }}" \
             -ParmbatChannel="$ARMBAT_CHANNEL" \
             -ParmbatBuildId="$GITHUB_SHA"
 
