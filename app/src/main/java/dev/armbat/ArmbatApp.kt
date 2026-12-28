@@ -1,6 +1,7 @@
 // Modified for Throwback32: GuestStorage.init runs first, so the log can use the debug-only tree; getAssets() answers with the guest's assets once a guest runs; a guest service slot process logs to its own file; the dex store's process and the crash report process start nothing.
 package dev.armbat
 
+import android.os.Looper
 import android.app.Application
 import android.content.res.AssetManager
 
@@ -45,6 +46,7 @@ class ArmbatApp : Application() {
     companion object {
         private const val DEX_STORE_PROCESS = ":dexstore"
         private const val REPORT_PROCESS = ":report"
+        private val ANALYTICS_STACK = listOf("com.flurry.", "android.os.", "java.")
 
         @Volatile
         var guestAssets: AssetManager? = null
@@ -53,6 +55,12 @@ class ArmbatApp : Application() {
     private fun installCrashHandler() {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            // An old analytics library dying on a thread of its own costs the
+            // statistics only: that thread ends and the game goes on.
+            if (thread !== Looper.getMainLooper().thread && analyticsOnly(error)) {
+                ArmbatLog.w("Java", "analytics thread ${thread.name} ended: $error at ${error.stackTrace.first()}")
+                return@setDefaultUncaughtExceptionHandler
+            }
             ArmbatLog.e("Java", "uncaught in ${thread.name}", error)
             ArmbatLog.flush()
             if (previous != null) {
@@ -61,5 +69,12 @@ class ArmbatApp : Application() {
                 android.os.Process.killProcess(android.os.Process.myPid())
             }
         }
+    }
+
+    /** True when nothing but an analytics library and the platform is on the stack. */
+    private fun analyticsOnly(error: Throwable): Boolean {
+        val frames = error.stackTrace
+        return frames.firstOrNull()?.className?.startsWith("com.flurry.") == true &&
+            frames.all { frame -> ANALYTICS_STACK.any { frame.className.startsWith(it) } }
     }
 }
