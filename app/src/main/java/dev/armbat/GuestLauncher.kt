@@ -2105,7 +2105,10 @@ class GuestLauncher(private val host: Activity) {
     /** Queues a request, and applies it as soon as the caller has unwound. */
     private fun request(action: Action) {
         pending.add(action)
-        if (Looper.myLooper() == Looper.getMainLooper()) {
+        // A finish() is never applied inside the callback that made it: the
+        // activity below is attached from here, and a Unity surface waits in
+        // surfaceChanged, which from a touch handler ended in an ANR.
+        if (action !is Action.Finish && Looper.myLooper() == Looper.getMainLooper()) {
             pending.drain()
         } else {
             host.window.decorView.post { pending.drain() }

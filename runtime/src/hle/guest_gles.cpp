@@ -1279,6 +1279,26 @@ void LogIncompleteFramebuffer(const std::string& function_name) {
                     binding == 0 ? " the window; is a surface current?" : points.c_str());
 }
 
+// Throwback32: old games sample their mipmapped textures without anisotropic
+// filtering, which blurs floors and walls seen at an angle. It is turned on
+// for each texture that asks for mipmaps, where the driver has it.
+void SharpenMipmapped(unsigned int target, unsigned int name, int value) {
+    // GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, a *_MIPMAP_* filter.
+    if (target != 0x0DE1 || name != 0x2801 || value < 0x2700 || value > 0x2703) {
+        return;
+    }
+    static const auto get = Gl<const unsigned char* (*)(unsigned int)>("glGetString");
+    static const auto set = Gl<void (*)(unsigned int, unsigned int, float)>("glTexParameterf");
+    static const bool supported = [] {
+        const unsigned char* list = get != nullptr ? get(0x1F03) : nullptr;  // GL_EXTENSIONS
+        return list != nullptr && std::strstr(reinterpret_cast<const char*>(list),
+                                              "GL_EXT_texture_filter_anisotropic") != nullptr;
+    }();
+    if (supported && set != nullptr) {
+        set(target, 0x84FE, 8.0f);  // GL_TEXTURE_MAX_ANISOTROPY_EXT
+    }
+}
+
 }  // namespace
 
 bool GlesLimitedToEs2() {
@@ -4088,12 +4108,16 @@ void RegisterGlesFunctions(HleRegistry& registry) {
             Gl<void (*)(unsigned int, unsigned int, int)>("glTexParameteri");
         if (function != nullptr) {
             function(call.Arg(0), call.Arg(1), static_cast<int>(call.Arg(2)));
+            SharpenMipmapped(call.Arg(0), call.Arg(1), static_cast<int>(call.Arg(2)));
         }
     });
     registry.Add("glTexParameterf", [](HleCall& call) {
         static const auto function =
             Gl<void (*)(unsigned int, unsigned int, float)>("glTexParameterf");
-        if (function != nullptr) function(call.Arg(0), call.Arg(1), FloatArg(call, 2));
+        if (function != nullptr) {
+            function(call.Arg(0), call.Arg(1), FloatArg(call, 2));
+            SharpenMipmapped(call.Arg(0), call.Arg(1), static_cast<int>(FloatArg(call, 2)));
+        }
     });
     registry.Add("glTexParameterfv", [](HleCall& call) {
         static const auto function =
