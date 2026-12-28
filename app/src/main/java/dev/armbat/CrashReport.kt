@@ -421,6 +421,8 @@ object CrashReportBuilder {
         val onScreen: Boolean = false,
         /** The memory it held at the platform's last look, in KB; 0 when unknown. */
         val memoryKb: Long = 0,
+        /** For an ANR, the threads of the platform's trace (see [anrThreads]). */
+        val threads: List<String> = emptyList(),
     )
 
     data class Session(
@@ -455,6 +457,10 @@ object CrashReportBuilder {
 
     /** How many frames of a tombstone's backtrace a report keeps. */
     private const val NATIVE_FRAMES = 40
+
+    /** The lines of a thread in an ANR trace that a report keeps, and how many per thread. */
+    private val THREAD_LINES = listOf("at ", "- ", "native: ")
+    private const val ANR_THREAD_LINES = 30
 
     /** The signals of a crash, for an exit that only the platform saw. */
     private val FATAL_SIGNALS = setOf(4, 5, 6, 7, 8, 11, 16, 31)
@@ -661,7 +667,37 @@ object CrashReportBuilder {
             }
             else -> null
         } ?: return null
-        return crash to emptyList()
+        return crash to if (exit.reason == "anr") exit.threads else emptyList()
+    }
+
+    /**
+     * The Java stacks of a platform ANR trace, the main thread first and the
+     * game engine's threads next: a main thread waiting on a surface says
+     * nothing about what the thread it waits for is doing.
+     */
+    fun anrThreads(trace: Sequence<String>): List<String> {
+        val threads = ArrayList<MutableList<String>>()
+        var current: MutableList<String>? = null
+        for (line in trace) {
+            val text = line.trim()
+            if (text.startsWith("\"")) {
+                current = mutableListOf(text).also { threads.add(it) }
+            } else if (text.isEmpty()) {
+                current = null
+            } else if (THREAD_LINES.any { text.startsWith(it) }) {
+                current?.takeIf { it.size <= ANR_THREAD_LINES }?.add(text)
+            }
+        }
+        return threads
+            .filter { thread -> thread.any { it.startsWith("at ") } }
+            .sortedBy {
+                when {
+                    it.first().startsWith("\"main\"") -> 0
+                    it.first().startsWith("\"Unity") -> 1
+                    else -> 2
+                }
+            }
+            .flatten()
     }
 }
 

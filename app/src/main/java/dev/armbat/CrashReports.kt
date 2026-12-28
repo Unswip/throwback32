@@ -180,6 +180,7 @@ object CrashReports {
                     it.description.orEmpty(),
                     onScreen = it.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE,
                     memoryKb = it.rss,
+                    threads = anrTrace(it),
                 )
             },
             logLines = logTail(logOf(session.logPath, session.pid)),
@@ -210,6 +211,15 @@ object CrashReports {
         val manager = context.getSystemService(ActivityManager::class.java) ?: return null
         return runCatching { manager.getHistoricalProcessExitReasons(null, session.pid, 1).firstOrNull() }.getOrNull()
             ?.takeIf { it.timestamp >= session.startTime }
+    }
+
+    private fun anrTrace(exit: ApplicationExitInfo): List<String> {
+        if (exit.reason != ApplicationExitInfo.REASON_ANR) {
+            return emptyList()
+        }
+        return runCatching {
+            exit.traceInputStream?.bufferedReader()?.useLines { CrashReportBuilder.anrThreads(it) }
+        }.getOrNull().orEmpty()
     }
 
     /** ApplicationExitInfo's reason as the report names it. */

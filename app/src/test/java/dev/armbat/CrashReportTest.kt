@@ -233,4 +233,30 @@ class CrashReportTest {
         // Only a GitHub link is followed from the sent screen.
         assertNull(CrashReports.answerOf("""{"known_issue": {"url": "https://evil.example/x"}}""").known)
     }
+
+    @Test
+    fun `an ANR trace keeps the main and Unity threads first`() {
+        val trace = """
+            "Signal Catcher" daemon prio=10 tid=2
+              | group="system"
+              at com.example.Other.run(Other.java:1)
+
+            "UnityMain" prio=5 tid=20 Native
+              | sysTid=30122
+              native: #00 pc 0001 /lib/libx.so
+              at com.unity3d.player.UnityPlayer.nativeRender(Native method)
+
+            "main" prio=5 tid=1 Waiting
+              at java.lang.Object.wait(Native method)
+              - waiting on <0x1> (a java.lang.Object)
+
+            "idle" prio=5 tid=3 Native
+              native: #00 pc 0002 /lib/liby.so
+        """.trimIndent()
+        val threads = CrashReportBuilder.anrThreads(trace.lineSequence())
+        assertEquals("\"main\" prio=5 tid=1 Waiting", threads.first())
+        assertEquals("\"UnityMain\" prio=5 tid=20 Native", threads[3])
+        assertTrue(threads.contains("native: #00 pc 0001 /lib/libx.so"))
+        assertFalse(threads.any { it.contains("sysTid") || it.contains("liby") })
+    }
 }
