@@ -1421,6 +1421,11 @@ class GuestLauncher(private val host: Activity) {
 
         private var forwarding = false
 
+        // Throwback32: only a native activity reads the input queue. A Java
+        // screen the archive opens over it (Minecraft 0.4.0's options) gets
+        // its own touches, although the queue underneath still exists.
+        private val readsQueue = readsInputQueue(guest)
+
         override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
             // This frame is the guest's window: the one place an event enters
             // the archive, already in the archive's own pixels.
@@ -1450,7 +1455,7 @@ class GuestLauncher(private val host: Activity) {
                 // only with the event it dispatches back itself. An activity
                 // that took no queue is an ordinary Java window: the event goes
                 // to it and it hands the event to its views.
-                GuestNatives.touch(scaled) || guest.dispatchTouchEvent(scaled)
+                (readsQueue && GuestNatives.touch(scaled)) || guest.dispatchTouchEvent(scaled)
             } finally {
                 scaled.recycle()
             }
@@ -3492,7 +3497,7 @@ class GuestLauncher(private val host: Activity) {
         val down = backKey(time, KeyEvent.ACTION_DOWN)
         val up = backKey(time, KeyEvent.ACTION_UP)
         GuestNatives.onKeyRefused = { event -> host.runOnUiThread { backRefused(hosted, event) } }
-        if (GuestNatives.key(down)) {
+        if (readsInputQueue(hosted.activity) && GuestNatives.key(down)) {
             GuestNatives.key(up)
             ArmbatLog.i(TAG, "back: ${hosted.info.name} queued")
             return true
@@ -4093,6 +4098,11 @@ class GuestLauncher(private val host: Activity) {
         }
 
         const val NATIVE_ACTIVITY = "android.app.NativeActivity"
+
+        /** Throwback32: whether this activity is a NativeActivity, or derives from it. */
+        fun readsInputQueue(activity: Activity): Boolean =
+            generateSequence<Class<*>>(activity.javaClass) { it.superclass }
+                .any { it.name == NATIVE_ACTIVITY }
         const val DEV_ACTIVITY_EXTRA = "dev.armbat.activity"
         const val DEV_DATA_EXTRA = "dev.armbat.data"
         const val DEV_ACTION_EXTRA = "dev.armbat.action"

@@ -4,6 +4,7 @@
 #include <SLES/OpenSLES_Android.h>
 #include <android/log.h>
 
+#include "armbat/pcm_widen.h"
 #include "armbat/log.h"
 
 #include <algorithm>
@@ -111,6 +112,7 @@ struct AudioDevice {
     static constexpr std::uint32_t kMinQueueDepth = 2;
     static constexpr std::uint32_t kMaxQueueDepth = 32;
     std::uint32_t depth = kMinQueueDepth;
+    bool widen = false;  // the guest writes 8-bit samples
     std::mutex mutex;
     std::condition_variable room;
     std::deque<std::vector<std::uint8_t>> buffers;
@@ -676,8 +678,9 @@ void ApplyVolume(const AudioDevice* device, std::int32_t level, bool muted) {
     (*device->volume)->SetMute(device->volume, muted ? SL_BOOLEAN_TRUE : SL_BOOLEAN_FALSE);
 }
 
-// Interleaved signed 16-bit PCM, which is what every Android engine hands to
-// OpenSL ES. Anything else is left silent rather than played as noise.
+// Interleaved PCM: signed 16-bit, or the unsigned 8-bit some games use, which
+// is widened on the way out. Anything else is left silent rather than played as
+// noise.
 //
 // The device opens on the guest's first Enqueue, which an engine makes while
 // its player is still stopped: it primes the queue, then sets it playing. So
@@ -686,13 +689,14 @@ void ApplyVolume(const AudioDevice* device, std::int32_t level, bool muted) {
 // on the callback thread while the engine is still priming on its own; Unity
 // advances one ring position from both and copies with a negative length.
 std::shared_ptr<AudioDevice> OpenDevice(const PcmFormat& format, std::uint32_t play_state) {
-    if (format.bits != 16 || format.channels == 0 || format.channels > 2 || format.rate < 8000) {
+    if ((format.bits != 16 && format.bits != 8) || format.channels == 0 || format.channels > 2 || format.rate < 8000) {
         LogOnce("opensles-format", "opensles: no output for " + std::to_string(format.rate) +
                                        " Hz " + std::to_string(format.channels) + " ch " +
                                        std::to_string(format.bits) + "-bit");
         return nullptr;
     }
     auto device = std::make_shared<AudioDevice>();
+    device->widen = format.bits == 8;
     device->depth = std::clamp(format.queue_buffers, AudioDevice::kMinQueueDepth,
                                AudioDevice::kMaxQueueDepth);
     // The HLE mirrors the platform's own API surface, deprecated entry points
@@ -779,9 +783,14 @@ std::uint32_t EnqueueToDevice(AudioDevice* device, const void* data, std::size_t
         // for this one.
         return SL_RESULT_BUFFER_INSUFFICIENT;
     }
-    device->buffers.emplace_back(first, last);
-    const SLresult result =
-        (*device->queue)->Enqueue(device->queue, device->buffers.back().data(), bytes);
+    if (device->widen) {
+        device->buffers.push_back(WidenPcm8(first, bytes));
+    } else {
+        device->buffers.emplace_back(first, last);
+    }
+    const SLresult result = (*device->queue)->Enqueue(
+        device->queue, device->buffers.back().data(),
+        static_cast<SLuint32>(device->buffers.back().size()));
     if (result != SL_RESULT_SUCCESS) {
         device->buffers.pop_back();
         return result;
