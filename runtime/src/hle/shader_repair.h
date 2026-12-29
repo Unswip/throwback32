@@ -1,6 +1,6 @@
 // Throwback32 file, GPL-3.0-or-later; see LICENSE.
 //
-// Two mistakes in ES 1.00 shaders that GPU compilers of the time let through
+// Three mistakes in ES 1.00 shaders that GPU compilers of the time let through
 // and today's refuse, which leaves the game without that shader:
 //
 //   * `uniform lowp float alphaFade = 1.0;` -- ESSL has no uniform initialisers
@@ -9,6 +9,8 @@
 //     program after its link (uniform_initialisers.h).
 //   * `#extension` after the first declaration ("Extension directives must
 //     occur before any non-preprocessor tokens"). The directive moves to the top.
+//   * Stray text behind `#else` or `#endif`, like `#endif]` ("Unexpected text
+//     found after #endif directive"). It is blanked.
 //
 // Header-only and free of GL, so tests/runtime/shader_repair_test.cpp builds it
 // alone.
@@ -136,7 +138,8 @@ inline ShaderRepair RepairShaderSource(std::string& source) {
     const std::size_t first_uniform = source.find("uniform");
     const bool maybe_uniform =
         first_uniform != std::string::npos && source.find('=', first_uniform) != std::string::npos;
-    if (!maybe_uniform && source.find("#extension") == std::string::npos) {
+    if (!maybe_uniform && source.find("#extension") == std::string::npos &&
+        source.find("#else") == std::string::npos && source.find("#endif") == std::string::npos) {
         return repair;
     }
     std::string code = WithoutComments(source);
@@ -169,8 +172,20 @@ inline ShaderRepair RepairShaderSource(std::string& source) {
                 top = hash + line.find_last_not_of(" \t\r\n") + 1;
             } else if (name == "if" || name == "ifdef" || name == "ifndef") {
                 ++depth;
-            } else if (name == "endif") {
+            }
+            if (name == "endif") {
                 --depth;
+            }
+            if (name == "else" || name == "endif") {
+                // `code` has no comments, so what is left here is stray text.
+                const std::size_t after =
+                    static_cast<std::size_t>(name.data() + name.size() - line.data());
+                for (std::size_t i = hash + after; i < end; ++i) {
+                    if (std::isspace(static_cast<unsigned char>(code[i])) == 0) {
+                        Blank(source, i, i + 1);
+                        repair.changed = true;
+                    }
+                }
             } else if (name == "extension" && tokens &&
                        (depth == 0 || line.find("require") == std::string::npos)) {
                 // Unguarded by its #if at the top: enabling an extension the

@@ -343,6 +343,17 @@ int main() {
     es32.linked = 1;
     es32.uniforms = {{"tex", 0x8b5e, 1}};
     Set("no such uniform active", es32, "0 set: errors=0");
+    std::string stray = "#ifndef A\n#else junk\n#endif] // kept\nvoid main() {}\n";
+    if (!armbat::RepairShaderSource(stray).changed ||
+        stray != "#ifndef A\n#else     \n#endif  // kept\nvoid main() {}\n") {
+        std::printf("FAIL stray directive text: %s\n", stray.c_str());
+        ++failures;
+    }
+    std::string clean = "#ifdef A /* a */\n#endif // b\nvoid main() {}\n";
+    if (armbat::RepairShaderSource(clean).changed) {
+        std::printf("FAIL clean directives were changed\n");
+        ++failures;
+    }
     std::printf("%s: %d failure(s)\n", failures == 0 ? "PASS" : "FAIL", failures);
     return failures == 0 ? 0 : 1;
 }

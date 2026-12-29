@@ -2240,7 +2240,7 @@ void RegisterGlesFunctions(HleRegistry& registry) {
             static std::atomic<int> reported{0};
             if (reported.fetch_add(1, std::memory_order_relaxed) < 8) {
                 ARMBAT_LOG_INFO("Armbat",
-                                "gles: shader %u repaired (uniform initialiser or late #extension)",
+                                "gles: shader %u repaired (uniform initialiser, late #extension or stray directive text)",
                                 call.Arg(0));
             }
             const char* text = whole.data();
