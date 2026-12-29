@@ -1,6 +1,7 @@
 // Modified for Throwback32: AddSplit (split installs): libraries from the split with the ABI directory, assets looked up in the base and then in every split; Extract replaces a file by rename instead of truncating it in place; an empty deflated entry reads as an empty file.
 // Also: ExtractNativeLibraries unpacks a library once, not once to read its name and once to write it, and keeps the file of an earlier start while the archive and the file are unchanged (a stamp per library in <directory>.stamps); or takes the one PrepareNativeLibrary unpacked before the first start.
 #include "armbat/guest_apk.h"
+#include "game_fixes.h"
 
 #include <zlib.h>
 
@@ -571,7 +572,7 @@ std::string StampPath(const std::string& directory, const std::string& library) 
 std::string LibrarySource(const std::string& archive_path, const struct stat& archive,
                           const GuestApk::Entry& entry) {
     char line[192];
-    std::snprintf(line, sizeof(line), "1 %lld %lld %lld %u %llu %llu %llu\n",
+    std::snprintf(line, sizeof(line), "2 %lld %lld %lld %u %llu %llu %llu\n",
                   static_cast<long long>(archive.st_size),
                   static_cast<long long>(Nanoseconds(archive.st_mtim)),
                   static_cast<long long>(Nanoseconds(archive.st_ctim)), unsigned{entry.method},
@@ -833,8 +834,11 @@ bool GuestApk::PrepareNativeLibrary(std::size_t index, const std::string& prepar
         return true;
     }
     std::vector<std::uint8_t> image;
-    if (!Read(entry_name, &image, error) ||
-        !ReplaceFile(image, file.host_path, &file.about, error)) {
+    if (!Read(entry_name, &image, error)) {
+        return false;
+    }
+    ApplyGameFix(library, image);
+    if (!ReplaceFile(image, file.host_path, &file.about, error)) {
         return false;
     }
     StampLibraries({file});
@@ -898,8 +902,13 @@ bool GuestApk::ExtractNativeLibraries(const std::string& directory,
                 ++taken;
             } else {
                 std::vector<std::uint8_t> image;
-                if (!Read(entry_name, &image, error) ||
-                    !ReplaceFile(image, host_path, &file.about, error)) {
+                if (!Read(entry_name, &image, error)) {
+                    return false;
+                }
+                if (ApplyGameFix(library, image)) {
+                    ARMBAT_LOG_INFO("Armbat", "startup: game fix applied to %s", library.c_str());
+                }
+                if (!ReplaceFile(image, host_path, &file.about, error)) {
                     return false;
                 }
                 identified = ReadImageIdentity(image.data(), image.size(), &identity);
