@@ -627,6 +627,18 @@ std::string& GameDataFolder() {
     return folder;
 }
 
+std::string& GamePackage() {
+    static std::string& package = *new std::string;
+    return package;
+}
+
+// Games whose data is known to hold only one family, and that load no texture of
+// it unless the driver lists it. N.O.V.A. 2 HD with Adreno data: on a GPU without
+// ATC no menu sprite or font loads, and the menu then crashes on a null sprite.
+unsigned int GameNeededFamilies() {
+    return GamePackage() == "com.gameloft.android.GAND.GloftN2HP" ? kTextureAtc : 0u;
+}
+
 // The families an Unreal Engine 3 game's data files hold (ue3_data.h), 0 for
 // any other game. Read once, at the first question about extensions.
 unsigned int GameDataFamilies() {
@@ -671,6 +683,11 @@ unsigned int AddedTextureFamilies() {
     // DXT1 alone does not serve a file of S3TC textures.
     if ((GameDataFamilies() & (driver | added) & ~kTextureDxt1) == 0) {
         added |= GameDataFamilies();
+    }
+    added |= GameNeededFamilies();
+    static std::atomic<bool> logged{false};
+    if ((GameNeededFamilies() & ~driver) != 0 && !logged.exchange(true)) {
+        ARMBAT_LOG_INFO("Armbat", "gles: offering ATC, decoded, for this game's textures");
     }
     return added & ~driver;
 }
@@ -1343,6 +1360,8 @@ bool GlesOverrideValue(const HleRegistry& registry, unsigned int pname, std::int
 }
 
 void SetGameDataFolder(const std::string& folder) { GameDataFolder() = folder; }
+
+void SetGamePackage(const std::string& package) { GamePackage() = package; }
 
 void RegisterGlesFunctions(HleRegistry& registry) {
     auto state = std::make_shared<GlesState>();

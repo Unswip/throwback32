@@ -1744,6 +1744,7 @@ void GuestContainer::SetGuestStorage(const std::string& data_root, const std::st
     impl_->obb_root = obb_root;
     impl_->package_name = package_name;
     impl_->shared_root = shared_root;
+    SetGamePackage(package_name);
     // An app that runs as itself (the module) has the phone's own folder.
     SetGameDataFolder(!obb_root.empty() ? obb_root
                                         : "/storage/emulated/" + std::to_string(getuid() / 100000) +
