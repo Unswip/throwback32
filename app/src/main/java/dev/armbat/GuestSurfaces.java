@@ -171,6 +171,12 @@ final class GuestSurfaces {
             ArmbatLog.INSTANCE.i(TAG, "surface: no EGL window surface for " + name + " yet, change repeated to "
                 + others.size() + " callback(s) (attempt " + attempt + ")");
             for (SurfaceHolder.Callback callback : others) {
+                // Unity's surfaceChanged blocks until its render thread takes
+                // it, and that thread may be in a frame that waits for this one
+                // (FLCommando: runOnUIThreadBlocking), so it is never repeated.
+                if (callback.getClass().getName().startsWith("com.unity3d.")) {
+                    continue;
+                }
                 try {
                     callback.surfaceChanged(holder, format, width, height);
                 } catch (RuntimeException | Error error) {
