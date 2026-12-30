@@ -1968,6 +1968,7 @@ class GuestLauncher(private val host: Activity) {
         GuestOffline.start(host, GuestProcess.guestPackage)
         GuestFpsLimit.start(host, GuestProcess.guestPackage)
         GuestSensors.start(host)
+        logSaves(GuestProcess.guestPackage)
         val (virtualWidth, virtualHeight) = prepared.virtualWidth to prepared.virtualHeight
         ArmbatLog.i(
             TAG,
@@ -3738,6 +3739,19 @@ class GuestLauncher(private val host: Activity) {
         if (claim.used) {
             kill()
         }
+    }
+
+    /** What the last run left behind, so a log shows whether a game's save was written. */
+    private fun logSaves(guestPackage: String) {
+        runCatching {
+            val data = GuestStorage.dataDir(guestPackage)
+            val files = listOf(data, GuestStorage.externalFilesDir(guestPackage))
+                .flatMap { it.walkTopDown().maxDepth(4).filter(java.io.File::isFile).take(40).toList() }
+            ArmbatLog.i(TAG, "saves: ${files.size} files under ${data.path}")
+            for (file in files) {
+                ArmbatLog.i(TAG, "saves: ${file.path} ${file.length()} bytes, modified ${java.util.Date(file.lastModified())}")
+            }
+        }.onFailure { ArmbatLog.w(TAG, "saves: not listed: $it") }
     }
 
     private fun kill() {

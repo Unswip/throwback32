@@ -141,6 +141,7 @@ object GuestProcess {
     fun killProcess(pid: Int) {
         record("Process.killProcess($pid)", pid)
         if (pid == android.os.Process.myPid()) {
+            GuestLauncher.flushPreferences()
             native { finishTranslations() }
         }
         android.os.Process.killProcess(pid)
@@ -150,6 +151,7 @@ object GuestProcess {
     fun sendSignal(pid: Int, signal: Int) {
         record("Process.sendSignal($pid, $signal)", pid)
         if (pid == android.os.Process.myPid() && signal == android.os.Process.SIGNAL_KILL) {
+            GuestLauncher.flushPreferences()
             native { finishTranslations() }
         }
         android.os.Process.sendSignal(pid, signal)
@@ -158,6 +160,7 @@ object GuestProcess {
     @JvmStatic
     fun exit(status: Int) {
         record("System.exit($status)", android.os.Process.myPid())
+        GuestLauncher.flushPreferences()
         native { exiting(status) }
         System.exit(status)
     }
@@ -165,6 +168,7 @@ object GuestProcess {
     @JvmStatic
     fun exit(runtime: Runtime, status: Int) {
         record("Runtime.exit($status)", android.os.Process.myPid())
+        GuestLauncher.flushPreferences()
         native { exiting(status) }
         runtime.exit(status)
     }
@@ -172,6 +176,7 @@ object GuestProcess {
     @JvmStatic
     fun halt(runtime: Runtime, status: Int) {
         record("Runtime.halt($status)", android.os.Process.myPid())
+        GuestLauncher.flushPreferences()
         native { exiting(status) }
         runtime.halt(status)
     }
