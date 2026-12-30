@@ -2191,11 +2191,24 @@ class GuestLauncher(private val host: Activity) {
             return
         }
         deliverResult(caller, hosted)
+        // Unity's surfaceChanged waits for its render thread. Resumed first,
+        // that thread can already be in a frame that itself waits for the main
+        // thread (FLCommando's tracker plugin: runOnUIThreadBlocking), and
+        // neither ever goes on. So its surface is put back while it is paused.
+        if (hasUnityPlayer(caller.window.decorView)) {
+            settle(caller)
+            caller.raise(presence, pending)
+            return
+        }
         if (!caller.raise(presence, pending)) {
             return
         }
         settle(caller)
     }
+
+    private fun hasUnityPlayer(view: View): Boolean =
+        view.javaClass.name.startsWith("com.unity3d.player.") ||
+            (view is ViewGroup && (0 until view.childCount).any { hasUnityPlayer(view.getChildAt(it)) })
 
     /**
      * The archive's last activity has ended. An archive may start its next
@@ -3826,9 +3839,11 @@ class GuestLauncher(private val host: Activity) {
         if (!GuestScreen.widescreen(host)) {
             return if (landscape) height to width else width to height
         }
-        val panel = host.resources.displayMetrics
-        val ratio = maxOf(panel.widthPixels, panel.heightPixels).toFloat() /
-            minOf(panel.widthPixels, panel.heightPixels)
+        // The whole panel, under the system bars and the camera cutout: the
+        // bars are hidden while a guest is on screen.
+        val panel = host.windowManager.maximumWindowMetrics.bounds
+        val ratio = maxOf(panel.width(), panel.height()).toFloat() /
+            minOf(panel.width(), panel.height())
         val short = minOf(width, height)
         val long = (short * ratio).toInt()
         return if (landscape) long to short else short to long
