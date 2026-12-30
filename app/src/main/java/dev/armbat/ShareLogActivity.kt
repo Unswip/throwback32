@@ -18,7 +18,10 @@ class ShareLogActivity : Activity() {
                 .start()
             val lines = process.inputStream.bufferedReader().readLines()
             val audio = lines.filter { line -> WORDS.any { line.contains(it, ignoreCase = true) } }
-            "=== audio ===\n" + audio.takeLast(150).joinToString("\n").takeLast(LIMIT / 3) +
+            // The launch lines scroll out of the tail, so the ones about saves get a part of their own.
+            val saves = lines.filter { line -> SAVE_WORDS.any { line.contains(it) } }
+            "=== saves ===\n" + saves.takeLast(150).joinToString("\n").takeLast(LIMIT / 3) +
+                "\n=== audio ===\n" + audio.takeLast(150).joinToString("\n").takeLast(LIMIT / 3) +
                 "\n=== last lines ===\n" + lines.joinToString("\n").takeLast(LIMIT)
         }.getOrElse { "could not read the log: $it" }
         val send = Intent(Intent.ACTION_SEND)
@@ -30,6 +33,7 @@ class ShareLogActivity : Activity() {
 
     private companion object {
         const val LIMIT = 60_000
+        val SAVE_WORDS = listOf("saves:", "preferences:", "storage:", "guest world ends", "process:")
         val WORDS = listOf("opensles", "sound", "AudioTrack", "AudioFlinger", "aaudio")
     }
 }
