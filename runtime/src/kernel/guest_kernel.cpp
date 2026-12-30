@@ -1765,6 +1765,25 @@ void TraceNet(GuestArena& arena, std::uint32_t number, const std::uint32_t* args
     }
 }
 
+// What a game reads and writes of its own files, once per file and outcome, so
+// a shared log shows whether a save that exists is ever opened again.
+void LogSaveOpen(const std::string& host_path, int flags, int result) {
+    if (host_path.find("/emulated/0/armbat/") == std::string::npos ||
+        host_path.find("/gv3/") != std::string::npos ||
+        host_path.find("google_analytics") != std::string::npos) {
+        return;
+    }
+    const bool writing = (flags & O_ACCMODE) != O_RDONLY;
+    static std::mutex mutex;
+    static std::set<std::string> seen;
+    const std::string line = std::string(writing ? "write " : "read ") + host_path +
+                             (result < 0 ? " failed errno=" + std::to_string(-result) : "");
+    const std::lock_guard lock(mutex);
+    if (seen.size() < 200 && seen.insert(line).second) {
+        ARMBAT_LOG_INFO("Armbat", "saves: %s", line.c_str());
+    }
+}
+
 }  // namespace
 
 void SetGuestAuxv(const void* bytes, std::size_t size) {
@@ -2771,6 +2790,7 @@ std::int32_t GuestKernel::Dispatch(std::uint32_t number, const std::uint32_t* ar
                            : ::openat(directory, host_path.c_str(), flags, mode);
         const int error = errno;
         TracePath(path, host_path, fd < 0 ? -error : 0);
+        LogSaveOpen(host_path, flags, fd < 0 ? -error : 0);
         if (fd < 0) {
             return -error;
         }
