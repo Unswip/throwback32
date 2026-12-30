@@ -828,6 +828,12 @@ struct GuestContainer::Impl {
                 if (!progressed && ticks % 12 != 0) {
                     continue;
                 }
+                // Past the first minute a game that is busy gets the whole dump
+                // twice a minute only: gathering and writing it for a hundred
+                // threads every five seconds takes time from the game.
+                if (ticks > 12 && ticks % 6 != 0) {
+                    continue;
+                }
                 ARMBAT_LOG_INFO("Armbat", "guest: calls=%llu imports: %s", dispatches,
                                     trail.c_str());
                 // The first quiet tick carries the paths the guest asked for
