@@ -1765,6 +1765,28 @@ void TraceNet(GuestArena& arena, std::uint32_t number, const std::uint32_t* args
     }
 }
 
+// A game that deletes or renames one of its own files, and the code that did:
+// a save it refuses to load is often one it then removes.
+void LogSaveChange(const std::string& what, A32Machine& caller) {
+    if (what.find("/emulated/0/armbat/") == std::string::npos ||
+        what.find("google_analytics") != std::string::npos ||
+        what.find("/gv3/") != std::string::npos) {
+        return;
+    }
+    static std::atomic<unsigned> logged{0};
+    if (logged.fetch_add(1, std::memory_order_relaxed) >= 100) {
+        return;
+    }
+    std::string frames;
+    for (std::uint32_t address : caller.GuestReturnAddresses(caller.Reg(13), 0x1000)) {
+        frames += " " + armbat::DescribeGuestAddress(address);
+        if (frames.size() > 500) {
+            break;
+        }
+    }
+    ARMBAT_LOG_INFO("Armbat", "saves: %s by%s", what.c_str(), frames.c_str());
+}
+
 // What a game reads and writes of its own files, once per file and outcome, so
 // a shared log shows whether a save that exists is ever opened again.
 void LogSaveOpen(const std::string& host_path, int flags, int result) {
@@ -3034,6 +3056,7 @@ std::int32_t GuestKernel::Dispatch(std::uint32_t number, const std::uint32_t* ar
         if (result != 0) {
             return -error;
         }
+        LogSaveChange("delete " + host_path, CallingMachine(machine_));
         ForgetNode(host_path);
         return 0;
     }
@@ -3050,6 +3073,7 @@ std::int32_t GuestKernel::Dispatch(std::uint32_t number, const std::uint32_t* ar
         }
         const std::string host_from = MapPath(GuestPathAt(from_directory, from));
         const std::string guest_to = GuestPathAt(to_directory, to);
+        LogSaveChange("rename " + host_from + " to " + MapPath(guest_to), CallingMachine(machine_));
         if (host_from != RawPath(GuestPathAt(from_directory, from))) {
             return RenameNode(host_from, guest_to);
         }
