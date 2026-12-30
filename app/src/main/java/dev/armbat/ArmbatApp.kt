@@ -1,9 +1,11 @@
 // Modified for Throwback32: GuestStorage.init runs first, so the log can use the debug-only tree; getAssets() answers with the guest's assets once a guest runs; a guest service slot process logs to its own file; the dex store's process and the crash report process start nothing.
 package dev.armbat
 
+import android.os.Handler
 import android.os.Looper
 import android.app.Application
 import android.content.res.AssetManager
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Starts the log before anything else in the process.
@@ -34,6 +36,7 @@ class ArmbatApp : Application() {
         ArmbatLog.init(this, GuestSlotService.logStem(Application.getProcessName()) ?: "current")
 		GuestDexRuntime.initialize(this)
         installCrashHandler()
+        watchMainThread()
         GuestPendingIntents.host = this
     }
 
@@ -46,10 +49,53 @@ class ArmbatApp : Application() {
     companion object {
         private const val DEX_STORE_PROCESS = ":dexstore"
         private const val REPORT_PROCESS = ":report"
+        private const val STALL_SECONDS = 4
+        private const val STALL_FRAMES = 25
+        private val ENGINE_THREADS = listOf("GLThread", "Unity")
         private val ANALYTICS_STACK = listOf("com.flurry.", "android.os.", "java.")
 
         @Volatile
         var guestAssets: AssetManager? = null
+    }
+
+    /**
+     * Writes where the main thread is while it does not answer. The platform
+     * does not always give an ANR's trace to the report, and the log it always
+     * carries is then the only record of the place. It repeats, so that the
+     * stacks are still in the part of the log a report keeps.
+     */
+    private fun watchMainThread() {
+        val main = Looper.getMainLooper().thread
+        val handler = Handler(Looper.getMainLooper())
+        Thread({
+            val answered = AtomicBoolean(true)
+            var waited = 0
+            while (true) {
+                if (answered.getAndSet(false)) {
+                    waited = 0
+                    handler.post { answered.set(true) }
+                }
+                Thread.sleep(1000)
+                // Counted in sleeps, not by the clock: a frozen process is not a hung one.
+                if (!answered.get() && ++waited % STALL_SECONDS == 0) {
+                    logStacks(main, waited)
+                }
+            }
+        }, "main-watch").apply { isDaemon = true }.start()
+    }
+
+    private fun logStacks(main: Thread, seconds: Int) {
+        val others = Thread.getAllStackTraces().filterKeys { thread ->
+            thread !== main && ENGINE_THREADS.any { thread.name.startsWith(it) }
+        }
+        ArmbatLog.w("Stall", "main thread silent for $seconds s")
+        for ((thread, frames) in listOf(main to main.stackTrace) + others.toList()) {
+            ArmbatLog.w("Stall", "\"${thread.name}\" ${thread.state}")
+            for (frame in frames.take(STALL_FRAMES)) {
+                ArmbatLog.w("Stall", "  at $frame")
+            }
+        }
+        ArmbatLog.flush()
     }
 
     private fun installCrashHandler() {
