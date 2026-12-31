@@ -15,7 +15,7 @@
 // deletes it and the game starts over. Both DecryptAndLoad and EncryptAndSave
 // skip the call that fetches the name, so it is always empty.
 //
-// Raging Thunder lite 1.2.1 (librthunderlite.so, armeabi): the game's Java code
+// Raging Thunder lite 1.2.1 and Raging Thunder 2 lite 1.0.16 (armeabi): the game's Java code
 // sees a landscape screen at rotation 0, takes the phone for a sideways tablet
 // and passes the accelerometer as (y, -x). The car then steers on the wrong axis
 // and pulls to one side. Jni.OnEvent is rewritten, in the same 28 words, to turn
@@ -54,28 +54,39 @@ inline bool ApplyNova3SaveFix(std::vector<std::uint8_t>& image) {
     return true;
 }
 
-inline bool ApplyRagingThunderTiltFix(std::vector<std::uint8_t>& image) {
-    constexpr std::size_t kOnEvent = 0x10e9dc;
-    static constexpr std::uint32_t kOld[] = {
+// Where Jni.OnEvent is in one of the two games, and the words that depend on it.
+struct RagingThunderSite {
+    std::size_t on_event;
+    std::uint32_t old_branch, old_literal1, old_literal2;
+    std::uint32_t new_branch, new_literal;
+};
+
+inline bool ApplyRagingThunderTiltFix(std::vector<std::uint8_t>& image, const RagingThunderSite& site) {
+    std::uint32_t before[] = {
         0xe52d4004, 0xe3530000, 0x03520003, 0xe59dc004, 0xe59d1008, 0xe59d400c,
         0x1a000003, 0xe59f0044, 0xe08f0000, 0xe580c048, 0xe580104c, 0xe59f0038,
         0xe08f0000, 0xe5900044, 0xe3500000, 0x0a000006, 0xe58d1004, 0xe1a01002,
         0xe1a02003, 0xe1a0300c, 0xe58d4008, 0xe8bd0010, 0xeafd7fc0, 0xe3e00000,
         0xe8bd0010, 0xe12fff1e, 0x0009ed54, 0x0009ed44,
     };
-    static constexpr std::uint32_t kNew[] = {
+    std::uint32_t after[] = {
         0xe52d4004, 0xe59dc004, 0xe59d1008, 0xe59d400c, 0xe3520004, 0x01a0000c,
         0x0261c000, 0x01a01000, 0xe59f0044, 0xe08f0000, 0xe3530000, 0x03520003,
         0x0580c048, 0x0580104c, 0xe5900044, 0xe3500000, 0x0a000006, 0xe58d1004,
         0xe1a01002, 0xe1a02003, 0xe1a0300c, 0xe58d4008, 0xe8bd0010, 0xeafd7fbf,
         0xe3e00000, 0xe8bd0010, 0xe12fff1e, 0x0009ed50,
     };
-    static_assert(sizeof(kOld) == sizeof(kNew));
-    if (image.size() < kOnEvent + sizeof(kOld) ||
-        std::memcmp(image.data() + kOnEvent, kOld, sizeof(kOld)) != 0) {
+    static_assert(sizeof(before) == sizeof(after));
+    before[22] = site.old_branch;
+    before[26] = site.old_literal1;
+    before[27] = site.old_literal2;
+    after[23] = site.new_branch;
+    after[27] = site.new_literal;
+    if (image.size() < site.on_event + sizeof(before) ||
+        std::memcmp(image.data() + site.on_event, before, sizeof(before)) != 0) {
         return false;
     }
-    std::memcpy(image.data() + kOnEvent, kNew, sizeof(kNew));
+    std::memcpy(image.data() + site.on_event, after, sizeof(after));
     return true;
 }
 
@@ -87,7 +98,12 @@ inline bool ApplyGameFix(std::string_view library, std::vector<std::uint8_t>& im
         return ApplyNova3SaveFix(image);
     }
     if (library == "librthunderlite.so") {
-        return ApplyRagingThunderTiltFix(image);
+        return ApplyRagingThunderTiltFix(
+            image, {0x10e9dc, 0xeafd7fc0, 0x0009ed54, 0x0009ed44, 0xeafd7fbf, 0x0009ed50});
+    }
+    if (library == "librthunder2lite.so") {
+        return ApplyRagingThunderTiltFix(
+            image, {0x20657c, 0xeafb176c, 0x0018d32c, 0x0018d31c, 0xeafb176b, 0x0018d328});
     }
     if (library != "libnova2.so" || image.size() < kCave + 12) {
         return false;
