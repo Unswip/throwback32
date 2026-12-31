@@ -8,6 +8,12 @@
 // patch returns early for a null sprite, as SetSprite already does for a
 // negative frame or module. The check sits in the unused end of the code
 // segment's last page.
+//
+// N.O.V.A. 3 1.0.1d (libGloftNAHM.so): every save starts with the name of an
+// online identity (Gaia credential 19), and Application::DecryptAndLoad rejects
+// a save whose name differs from the current one. CUpgradesManager::Load then
+// deletes it and the game starts over. Both DecryptAndLoad and EncryptAndSave
+// skip the call that fetches the name, so it is always empty.
 #pragma once
 
 #include <cstddef>
@@ -18,10 +24,37 @@
 
 namespace armbat {
 
+inline bool ApplyNova3SaveFix(std::vector<std::uint8_t>& image) {
+    constexpr std::size_t kLoad = 0x1023430;
+    constexpr std::size_t kSave = 0x10238dc;
+    if (image.size() < kSave + 8) {
+        return false;
+    }
+    const auto word = [&image](std::size_t at) {
+        std::uint32_t value = 0;
+        std::memcpy(&value, image.data() + at, sizeof(value));
+        return value;
+    };
+    // mov r2, #2; bl GetCredentialDetails; then the first use of the string.
+    if (word(kLoad - 8) != 0xe3a01013 || word(kLoad - 4) != 0xe3a02002 ||
+        word(kLoad) != 0xebe17cf5 || word(kLoad + 4) != 0xe59d2014 ||
+        word(kSave - 8) != 0xe3a02002 || word(kSave - 4) != 0xe3a01013 ||
+        word(kSave) != 0xebe17bca || word(kSave + 4) != 0xe59d901c) {
+        return false;
+    }
+    constexpr std::uint32_t kNop = 0xe1a00000;  // mov r0, r0
+    std::memcpy(image.data() + kLoad, &kNop, sizeof(kNop));
+    std::memcpy(image.data() + kSave, &kNop, sizeof(kNop));
+    return true;
+}
+
 // Whether `image` was changed.
 inline bool ApplyGameFix(std::string_view library, std::vector<std::uint8_t>& image) {
     constexpr std::size_t kBranch = 0x2e06f8;
     constexpr std::size_t kCave = 0x6ebb80;
+    if (library == "libGloftNAHM.so") {
+        return ApplyNova3SaveFix(image);
+    }
     if (library != "libnova2.so" || image.size() < kCave + 12) {
         return false;
     }
